@@ -48,7 +48,7 @@ func getLinesChannel(f io.ReadCloser) <-chan string {
 			if err != nil {
 				break
 			}
-			fmt.Println("-- ", string(data[:n]))
+			// fmt.Println("-- ", string(data[:n]))
 			data = data[:n]
 			if i := bytes.IndexByte(data, '\n'); i != -1 {
 				str += string(data[:i])
@@ -58,6 +58,7 @@ func getLinesChannel(f io.ReadCloser) <-chan string {
 			}
 			str += string(data)
 		}
+		out <- str
 	}()
 	return out
 }
