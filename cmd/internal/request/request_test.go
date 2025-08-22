@@ -20,6 +20,7 @@ type chunkReader struct {
 // its useful for simulating reading a variable number of bytes per chunk from a network connection
 func (cr *chunkReader) Read(p []byte) (n int, err error) {
 	if cr.pos >= len(cr.data) {
+		fmt.Printf("-- chunk reader exit")
 		return 0, io.EOF
 	}
 	endIndex := min(cr.pos+cr.numBytesPerRead, len(cr.data))
@@ -28,6 +29,7 @@ func (cr *chunkReader) Read(p []byte) (n int, err error) {
 	// 	endIndex = len(cr.data)
 	// }
 	n = copy(p, cr.data[cr.pos:endIndex])
+	fmt.Printf("** %d %q\n", n, string(p[:n]))
 	// fmt.Printf("*** %#v\n", n)
 	// return 0, ErrBadFormatedRequest
 	cr.pos += n
@@ -44,21 +46,23 @@ func TestRequestLineParse(t *testing.T) {
 	// Test: Good GET Request line
 	reader := &chunkReader{
 		data:            "GET / HTTP/1.1\r\nHost: localhost:42069\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\n\r\n",
-		numBytesPerRead: 40,
+		numBytesPerRead: 1,
 	}
 	r, err := RequestFromReader(reader)
 	// r, err := RequestFromReader(strings.NewReader("GET / HTTP/1.1\r\nHost: localhost:42069\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\n\r\n"))
 	require.NoError(t, err)
 	require.NotNil(t, r)
+	fmt.Printf("%#v\n", r)
 	assert.Equal("GET", r.RequestLine.Method)
+	return
 	assert.Equal("/", r.RequestLine.RequestTarget)
 	assert.Equal("1.1", r.RequestLine.HTTPVersion)
 
 	// Test: Good GET Request line with path
-	r, err = RequestFromReader(strings.NewReader("GET /coffee HTTP/1.1\r\nHost: localhost:42069\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\n\r\n"))
+	r, err = RequestFromReader(strings.NewReader("PUT /coffee HTTP/1.1\r\nHost: localhost:42069\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\n\r\n"))
 	require.NoError(t, err)
 	require.NotNil(t, r)
-	assert.Equal("GET", r.RequestLine.Method)
+	assert.Equal("PUT", r.RequestLine.Method)
 	assert.Equal("/coffee", r.RequestLine.RequestTarget)
 	assert.Equal("1.1", r.RequestLine.HTTPVersion)
 

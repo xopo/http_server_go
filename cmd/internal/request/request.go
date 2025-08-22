@@ -128,8 +128,10 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 	buf := make([]byte, 1024)
 	bufLength := 0
 	for !request.done() && !request.error() {
+		fmt.Printf("...reading buflen: %d\n", bufLength)
 		n, err := reader.Read(buf[bufLength:])
 		// Todo what to do with errors? should send them back or kill
+		fmt.Printf("-- read buff -- %d %q\n", n, string(buf[:n]))
 		if err != nil {
 			return nil, err
 		}
@@ -142,9 +144,6 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 		// remove parsed part by moving data forward inside the slice
 		copy(buf, buf[readN:bufLength])
 		bufLength -= readN // update buffer size
-		if readN < n {
-			break
-		}
 
 	}
 	return request, nil
