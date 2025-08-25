@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
+
+	"daniel.http.go/cmd/internal/headers"
 )
 
 type RequestError string
@@ -32,45 +35,95 @@ type (
 
 	Request struct {
 		RequestLine RequestLine
+		Headers     headers.Headers
 		state       parserState
+		Body        string
 	}
 )
 
 const (
-	InitStatus  parserState = "init"
-	ErrorStatus parserState = "error"
-	DoneStatus  parserState = "done"
+	StatusBody   parserState = "body"
+	StatusDone   parserState = "done"
+	StatusError  parserState = "error"
+	StatusHeader parserState = "headers"
+	StatusInit   parserState = "init"
 )
 
 func (r *Request) parse(data []byte) (int, error) {
 	bytesRead := 0
-outer:
-	switch r.state {
-	case ErrorStatus:
-		return 0, ErrParseSateError
-	case InitStatus:
-		reqLine, size, err := parseRequestLine(data[bytesRead:])
-		if err != nil {
-			return size, err
+dance:
+	for {
+		curData := data[bytesRead:]
+		switch r.state {
+		case StatusError:
+			return 0, ErrParseSateError
+		case StatusInit:
+			reqLine, size, err := parseRequestLine(curData)
+			if err != nil {
+				r.state = StatusError
+				return 0, err
+			}
+			if size == 0 {
+				break dance
+			}
+			r.RequestLine = *reqLine
+			bytesRead += size
+			r.state = StatusHeader // status done, can continue to next
+			break dance
+
+		case StatusHeader:
+			n, done, err := r.Headers.Parse(curData)
+			if done && n == 0 {
+				r.state = StatusBody
+				bytesRead += len([]byte("\r\n"))
+				break dance
+			}
+			if err != nil { // if err or empty line == end of request headers, will be follow by body
+				return 0, err
+			}
+			if n == 0 || !done { // not found \r\n yet
+				break dance
+			}
+			bytesRead += n
+
+			return n, nil
+
+		case StatusBody:
+			r.Headers.ForEach(func(key, val string) {
+				fmt.Printf("[%s] - %s\n", key, val)
+			})
+			bodySize := r.Headers.GetBodySize()
+			if bodySize == 0 {
+				r.state = StatusDone
+				break dance
+			}
+			remaining := min(bodySize-len(r.Body), len(curData))
+			slog.Info("\n Parse Body", "bodysize", bodySize, "data", string(curData), "parsed", r.Body, "remaining", remaining)
+			r.Body += string(curData[:remaining])
+			fmt.Println(r.Body)
+			bytesRead += remaining
+			if len(r.Body) == bodySize {
+				slog.Info("here exit", "read body", r.Body, "bodysyze", bodySize)
+				r.state = StatusDone
+			}
+			return remaining, nil
+
+		case StatusDone:
+			break dance
+		default:
+			panic("boom bad programming")
 		}
-		if size == 0 {
-			break outer
-		}
-		r.RequestLine = *reqLine
-		bytesRead += size
-		r.state = DoneStatus
-	case DoneStatus:
-		break outer
 	}
+
 	return bytesRead, nil
 }
 
 func (r *Request) done() bool {
-	return r.state == DoneStatus
+	return r.state == StatusDone
 }
 
 func (r *Request) error() bool {
-	return r.state == ErrorStatus
+	return r.state == StatusError
 }
 
 /**
@@ -92,7 +145,6 @@ func parseRequestLine(b []byte) (*RequestLine, int, error) {
 	startLine := b[:idx]
 	// index of separator = first char of \r\n + len of it since we don't want to read it again
 	read := idx + len(SEPARATOR)
-	// restOfMessage := b[idx+len(SEPARATOR):]
 
 	// split start line
 	parts := bytes.Split(startLine, []byte(" "))
@@ -105,7 +157,6 @@ func parseRequestLine(b []byte) (*RequestLine, int, error) {
 		!slices.Contains([]string{"GET", "POST", "PUT", "DELETE", "UPDATE"}, string(parts[0])) {
 		return requestLine, 0, ErrBadFormatedRequest
 	}
-	fmt.Println("http parts", httpParts)
 
 	requestLine = &RequestLine{
 		Method:        string(parts[0]),
@@ -118,7 +169,8 @@ func parseRequestLine(b []byte) (*RequestLine, int, error) {
 
 func newRequest() *Request {
 	return &Request{
-		state: InitStatus,
+		state:   StatusInit,
+		Headers: *headers.NewHeaders(),
 	}
 }
 
@@ -128,15 +180,16 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 	buf := make([]byte, 1024)
 	bufLength := 0
 	for !request.done() && !request.error() {
-		fmt.Printf("...reading buflen: %d\n", bufLength)
 		n, err := reader.Read(buf[bufLength:])
 		// Todo what to do with errors? should send them back or kill
-		fmt.Printf("-- read buff -- %d %q\n", n, string(buf[:n]))
+		if err == io.EOF {
+			break
+		}
 		if err != nil {
 			return nil, err
 		}
 		bufLength += n
-		readN, err := request.parse(buf[:bufLength+n])
+		readN, err := request.parse(buf[:bufLength])
 		if err != nil {
 			return nil, err
 		}
@@ -147,19 +200,4 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 
 	}
 	return request, nil
-
-	// data, err := io.ReadAll(reader)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("unable to io.ReadAll, %w", err)
-	// }
-	// fmt.Printf("parsing: %s\n", string(data))
-	//
-	// requestLine, reqString, err := parseRequestLine(string(data))
-	// if err != nil {
-	// 	return nil, fmt.Errorf("cannot extract http info: %w", err)
-	// }
-	// fmt.Println("req string", reqString)
-	// return &Request{
-	// 	RequestLine: *requestLine,
-	// }, nil
 }

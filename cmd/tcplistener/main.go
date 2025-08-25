@@ -1,12 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"strings"
+
+	"daniel.http.go/cmd/internal/request"
 )
 
 const fileName = "messages.txt"
@@ -28,37 +28,18 @@ func main() {
 		if err != nil {
 			break
 		}
-		for line := range getLinesChannel(con) {
-			fmt.Printf("read: %s\n", line)
-		}
-		fmt.Println("chanel closed")
-	}
-}
 
-func getLinesChannel(f io.ReadCloser) <-chan string {
-	out := make(chan string, 1)
-	go func() {
-		defer f.Close()
-		defer close(out)
-		fmt.Println("Chanel open")
-		str := ""
-		for {
-			data := make([]byte, 8)
-			n, err := f.Read(data)
-			if err != nil {
-				break
-			}
-			// fmt.Println("-- ", string(data[:n]))
-			data = data[:n]
-			if i := bytes.IndexByte(data, '\n'); i != -1 {
-				str += string(data[:i])
-				out <- str
-				data = data[i+1:]
-				str = ""
-			}
-			str += string(data)
+		r, err := request.RequestFromReader(con)
+		if err != nil {
+			log.Fatal("error", "error", err)
 		}
-		out <- str
-	}()
-	return out
+		fmt.Println("Request line:")
+		fmt.Printf("Method: %s\n", r.RequestLine.Method)
+		fmt.Printf("Target: %s\n", r.RequestLine.RequestTarget)
+		fmt.Printf("Version: %s\n", r.RequestLine.HTTPVersion)
+		fmt.Printf("\n\nHeaders:\n")
+		r.Headers.ForEach(func(key, value string) {
+			fmt.Printf("%s: %s\n", key, value)
+		})
+	}
 }

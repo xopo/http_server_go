@@ -29,7 +29,6 @@ func (cr *chunkReader) Read(p []byte) (n int, err error) {
 	// 	endIndex = len(cr.data)
 	// }
 	n = copy(p, cr.data[cr.pos:endIndex])
-	fmt.Printf("** %d %q\n", n, string(p[:n]))
 	// fmt.Printf("*** %#v\n", n)
 	// return 0, ErrBadFormatedRequest
 	cr.pos += n
@@ -49,12 +48,11 @@ func TestRequestLineParse(t *testing.T) {
 		numBytesPerRead: 1,
 	}
 	r, err := RequestFromReader(reader)
-	// r, err := RequestFromReader(strings.NewReader("GET / HTTP/1.1\r\nHost: localhost:42069\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\n\r\n"))
+	fmt.Printf("request in test %#v\n", r)
 	require.NoError(t, err)
 	require.NotNil(t, r)
 	fmt.Printf("%#v\n", r)
 	assert.Equal("GET", r.RequestLine.Method)
-	return
 	assert.Equal("/", r.RequestLine.RequestTarget)
 	assert.Equal("1.1", r.RequestLine.HTTPVersion)
 
@@ -65,9 +63,39 @@ func TestRequestLineParse(t *testing.T) {
 	assert.Equal("PUT", r.RequestLine.Method)
 	assert.Equal("/coffee", r.RequestLine.RequestTarget)
 	assert.Equal("1.1", r.RequestLine.HTTPVersion)
+	// assert.Equal("3", r.Headers.Get("HOST"))
 
 	// error
 	_, err = RequestFromReader(strings.NewReader("/badFormated HTTP/1.1\r\nHost: localhost:42069\r\nUser-Agent: curl/7.81.0\r\nAccept: */*\r\n\r\n"))
-	fmt.Println("last test error", err)
 	assert.ErrorIs(err, ErrBadFormatedRequest)
+}
+
+func TestBodyParse(t *testing.T) {
+	// Test: Standard Body
+	reader := &chunkReader{
+		data: "POST /submit HTTP/1.1\r\n" +
+			"Host: localhost:42069\r\n" +
+			"Content-Length: 13\r\n" +
+			"\r\n" +
+			"hello world!\n",
+		numBytesPerRead: 3,
+	}
+	r, err := RequestFromReader(reader)
+	fmt.Println("-----", r)
+	require.NoError(t, err)
+	require.NotNil(t, r)
+	assert.Equal(t, "hello world!\n", string(r.Body))
+
+	// Test: Body shorter than reported content length
+	reader = &chunkReader{
+		data: "POST /submit HTTP/1.1\r\n" +
+			"Host: localhost:42069\r\n" +
+			"Content-Length: 20\r\n" +
+			"\r\n" +
+			"partial content",
+		numBytesPerRead: 3,
+	}
+	r, err = RequestFromReader(reader)
+	require.Error(t, err)
+	fmt.Printf("last test body parse request is %#v\n", r)
 }
