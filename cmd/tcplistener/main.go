@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"strings"
@@ -22,7 +23,7 @@ func main() {
 	// for line := range lines {
 	// 	fmt.Printf("read: %s\n", line)
 	// }
-	fmt.Println("listening")
+	fmt.Println("listening: 42069")
 	for {
 		con, err := listener.Accept()
 		if err != nil {
@@ -30,7 +31,7 @@ func main() {
 		}
 
 		r, err := request.RequestFromReader(con)
-		if err != nil {
+		if err != nil && err != io.EOF {
 			log.Fatal("error", "error", err)
 		}
 		fmt.Println("Request line:")
@@ -41,5 +42,7 @@ func main() {
 		r.Headers.ForEach(func(key, value string) {
 			fmt.Printf("%s: %s\n", key, value)
 		})
+		fmt.Printf("\nBody:\n")
+		fmt.Printf("%s\n", r.Body)
 	}
 }

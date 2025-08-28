@@ -1,8 +1,8 @@
+// Package request  to deal with request
 package request
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -49,6 +49,8 @@ const (
 	StatusInit   parserState = "init"
 )
 
+var SEP = []byte("\r\n")
+
 func (r *Request) parse(data []byte) (int, error) {
 	bytesRead := 0
 dance:
@@ -69,45 +71,40 @@ dance:
 			r.RequestLine = *reqLine
 			bytesRead += size
 			r.state = StatusHeader // status done, can continue to next
-			break dance
 
 		case StatusHeader:
 			n, done, err := r.Headers.Parse(curData)
-			if done && n == 0 {
-				r.state = StatusBody
-				bytesRead += len([]byte("\r\n"))
-				break dance
-			}
 			if err != nil { // if err or empty line == end of request headers, will be follow by body
 				return 0, err
+			}
+			bytesRead += n
+			if done {
+				bytesRead += len(SEP)
+				if r.Headers.HasBody() {
+					r.state = StatusBody
+				} else {
+					r.state = StatusDone
+				}
+				slog.Info("on done -> body", "data", data)
+				continue
 			}
 			if n == 0 || !done { // not found \r\n yet
 				break dance
 			}
-			bytesRead += n
-
-			return n, nil
 
 		case StatusBody:
-			r.Headers.ForEach(func(key, val string) {
-				fmt.Printf("[%s] - %s\n", key, val)
-			})
+			// if ifx := bytes.Index(curData, SEP); len(r.Body) == 0 && ifx == 0 {
+			// 	slog.Info("got you")
+			// }
 			bodySize := r.Headers.GetBodySize()
-			if bodySize == 0 {
-				r.state = StatusDone
-				break dance
-			}
 			remaining := min(bodySize-len(r.Body), len(curData))
-			slog.Info("\n Parse Body", "bodysize", bodySize, "data", string(curData), "parsed", r.Body, "remaining", remaining)
+			slog.Info("-- body state", "curData: ", string(curData), "remaining", remaining, "bytes read", bytesRead)
 			r.Body += string(curData[:remaining])
-			fmt.Println(r.Body)
 			bytesRead += remaining
 			if len(r.Body) == bodySize {
-				slog.Info("here exit", "read body", r.Body, "bodysyze", bodySize)
 				r.state = StatusDone
 			}
-			return remaining, nil
-
+			break dance
 		case StatusDone:
 			break dance
 		default:
@@ -179,15 +176,13 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 
 	buf := make([]byte, 1024)
 	bufLength := 0
-	for !request.done() && !request.error() {
+	for !request.done() {
 		n, err := reader.Read(buf[bufLength:])
 		// Todo what to do with errors? should send them back or kill
-		if err == io.EOF {
-			break
-		}
 		if err != nil {
 			return nil, err
 		}
+
 		bufLength += n
 		readN, err := request.parse(buf[:bufLength])
 		if err != nil {

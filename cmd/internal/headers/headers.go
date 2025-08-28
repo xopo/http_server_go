@@ -4,7 +4,6 @@ package headers
 import (
 	"bytes"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 )
@@ -84,6 +83,11 @@ func (h *Headers) ForEach(cb func(key, value string)) {
 	}
 }
 
+func (h *Headers) HasBody() bool {
+	bodySize := h.GetBodySize()
+	return bodySize > 0
+}
+
 func (h *Headers) Parse(data []byte) (int, bool, error) {
 	read := 0
 	done := false
@@ -92,14 +96,13 @@ func (h *Headers) Parse(data []byte) (int, bool, error) {
 		if idx == -1 {
 			break
 		}
-		// empty header
+		// empty header or space between header and body
 		if idx == 0 {
 			done = true
-			return 0, done, nil
+			break
 		}
 
 		key, value, err := parseHeader(data[read : idx+read])
-		slog.Info("\n Header [**] add", "key", key, "val", value, "header", h, "data", data[read:idx+read])
 		if err != nil {
 			return read, done, err
 		}
@@ -111,7 +114,7 @@ func (h *Headers) Parse(data []byte) (int, bool, error) {
 		h.Set(key, value)
 		// we read from 0 to idx - the place where \r\n is and also \r\n
 		read += idx + len(rn)
-		done = true
+		// done = true
 		// data = data[read:]
 
 	}
