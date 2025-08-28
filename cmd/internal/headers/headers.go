@@ -4,6 +4,7 @@ package headers
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 )
@@ -119,6 +120,17 @@ func (h *Headers) Parse(data []byte) (int, bool, error) {
 
 	}
 	return read, done, nil
+}
+
+func (h *Headers) WriteHeaders(w io.Writer) {
+	line := []byte{}
+	h.ForEach(func(key, val string) {
+		line = fmt.Appendf(line, "%s: %s\r\n", key, val)
+	})
+
+	line = fmt.Appendf(line, "\r\n")
+
+	w.Write(line)
 }
 
 func parseHeader(fieldLine []byte) (string, string, error) {

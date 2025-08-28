@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+
+	"daniel.http.go/cmd/internal/response"
 )
 
 type Server struct{ closed bool }
@@ -40,8 +42,13 @@ func runServer(srv *Server, listener net.Listener) {
 }
 
 func runConnection(srv *Server, conn io.ReadWriteCloser) error {
-	content := "Hello World!"
-	out := fmt.Appendf(nil, "HTTP/1.1 200 OK\r\nContent-type: text/plain\r\nContent-length: %d\r\n\r\n%s", len(content), content)
-	conn.Write(out)
+	content := []byte("Hello World!\r\n")
+	// out := fmt.Appendf(nil, "Content-type: text/plain\r\nContent-length: %d\r\n\r\n%s", len(content), content)
+	if err := response.WriteStatusLine(conn, 200); err != nil {
+		return err
+	}
+	headers := response.GetDefaultHeaders(len(content))
+	headers.WriteHeaders(conn)
+	conn.Write(content)
 	return conn.Close()
 }
